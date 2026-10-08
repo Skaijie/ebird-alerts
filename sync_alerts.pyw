@@ -1,11 +1,6 @@
 import collections
 import logging
 from initialisations import *
-
-CONFIG_FILE = "@Resources\\Settings.inc"
-
-config_data, regions_data = get_config(CONFIG_FILE)
-log_init(config_data)
 from api_handlers import *
 from location import *
 from species import Species as Sp, speciesStore, species_alert_prename, map_names
@@ -13,24 +8,18 @@ from parse_ebird_data import get_ebird_data, parse_species_ebird, process_gmail_
 from sighting import sightingStore, sightings_purge_old, str_alert
 from datetime import date as dt, datetime as dt2
 
+CONFIG_FILE = "widget_settings.json"
+config, regions = get_config(CONFIG_FILE)
+log_init(config)
+
 logger = logging.getLogger(__name__)
 
-Time = collections.namedtuple("time_data", ("init_time", "init_date_str",
-"alert_cutoff_time", "alert_cutoff_time_epoch",
-"alert_cutoff_date", "alert_cutoff_date_str"))
+Time = collections.namedtuple("time_data", (
+    "init_time", "init_date_str",
+    "alert_cutoff_time", "alert_cutoff_time_epoch",
+    "alert_cutoff_date", "alert_cutoff_date_str"))
 
 # Output and text parse
-def build_status_message(configs: configStore, is_night: int, error_flags: dict[str, str]|None = None):
-    text_status = f"Synced {dt2.strftime(dt2.now(), '%d %b %Y %H:%M')}\n"
-    if error_flags: text_status += "API error: idk"
-    
-    if configs["debug"] == 1: text_status += "Debug mode on\n"
-    elif configs["debug"] == 2: text_status += "Refreshed via VSCode\n"
-
-    if is_night: text_status += f"Refresh rate: {configs['night_refresh_rate']} mins"
-    else: text_status += f"Refresh rate: {configs['normal_refresh_rate']} mins"
-    Path("api_status.txt").write_text(text_status, encoding="utf-8")
-
 def status_message():
     pass
 
@@ -157,46 +146,60 @@ def debug_console(com_lookup: speciesStore):
             sys.exit()
 
 def main():
-    start_time = dt2.now()
-    HOTSPOTS_FILE = "datasets\\generated_hotspots.pkl"
-    HOTSPOTS_PREDEF_FILE = "datasets\\predefined_hotspots.json"
-    SIGHTINGS_FILE = "datasets\\sightings_list.pkl"
-    TAXO_FILE = "datasets\\eBird_taxonomy_v2025.csv"
-    SPECIES_FILE = "datasets\\ebird_taxonomy.pkl"
-    '''SP_LIFER_FILE = "datasets\\ebird_world_life_list.csv"
-    SP_EXCLUSION_FILE = "species_excluded.txt"'''
-    logger.info("Initialising updater")
-    status_night = chk_night_mode()                                     # Check night status
-    status_connection = chk_connection(config_data)                     # Check connection
-    predefined_hotspots_list, hotspot_list = setup_hotspots(HOTSPOTS_FILE, HOTSPOTS_PREDEF_FILE)
-    if status_connection:                                               # Prepare API status call
-        build_status_message(config_data, status_night)                 # Update status
-        errors = {}
-        species_dict = setup_taxonomy(TAXO_FILE, SPECIES_FILE)
-        sightings_dict = setup_sightings(SIGHTINGS_FILE)
-        sci_name_map, com_name_map = map_names(species_dict)
-        """excluded_species = parse_excluded_species(
-            SP_EXCLUSION_FILE, com_name_map, sci_name_map)              # Get excluded species"""
-        logger.info("Starting API calls...")
-        all_ebird_api_sightings = get_ebird_data(regions_data, errors, config_data)
-        new_ebird_api_sightings = parse_species_ebird(all_ebird_api_sightings, species_dict, predefined_hotspots_list, hotspot_list, sightings_dict)
-        sightings_purge_old(sightings_dict, all_ebird_api_sightings)
-        new_gmail_sightings = process_gmail_data(predefined_hotspots_list, hotspot_list, sightings_dict, errors, sci_name_map)
-        sightings_notification = new_ebird_api_sightings.union(new_gmail_sightings)
-        save_pkl(HOTSPOTS_FILE, hotspot_list)
-        save_pkl(SIGHTINGS_FILE, sightings_dict)
-        build_status_message(config_data, status_night, errors)          # Update API call status
-        for region in regions_data:                                      # Generate alert text
-            push_alert(set(sightings_dict.values()), False, region)
-        push_alert(sightings_notification, True)                         # Generate notification text
-    else:
-        build_status_message(config_data, status_night)
-    #debug_species(species_store)
-    end_time = dt2.now()
-    done = f'Done! Took {end_time - start_time}'
-    logger.info(done)
-    #show_loc_plot(get_gdf_generic(get_stn_df()), get_gdf_generic(get_hotspot_df(hotspot_list)))
-    return done
+    try:
+        start_time = dt2.now()
+        
+        HOTSPOTS_FILE = "datasets\\generated_hotspots.pkl"
+        HOTSPOTS_PREDEF_FILE = "datasets\\predefined_hotspots.json"
+        SIGHTINGS_FILE = "datasets\\sightings_list.pkl"
+        TAXO_FILE = "datasets\\eBird_taxonomy_v2025.csv"
+        SPECIES_FILE = "datasets\\ebird_taxonomy.pkl"
+        
+        logger.info("Initialising updater")                            # Check night status
+        status_connection = chk_connection(config)                     # Check connection
+        predefined_hotspots_list, hotspot_list = setup_hotspots(HOTSPOTS_FILE, HOTSPOTS_PREDEF_FILE)
+        
+        if status_connection:                                               # Prepare API status call
+            errors = {}
+            species_dict = setup_taxonomy(TAXO_FILE, SPECIES_FILE)
+            sightings_dict = setup_sightings(SIGHTINGS_FILE)
+            sci_name_map, com_name_map = map_names(species_dict)
+            logger.info("Starting API calls...")
+            all_ebird_api_sightings = get_ebird_data(regions, errors, config)
+            new_ebird_api_sightings = parse_species_ebird(all_ebird_api_sightings, species_dict, predefined_hotspots_list, hotspot_list, sightings_dict)
+            sightings_purge_old(sightings_dict, config)
+            new_gmail_sightings = process_gmail_data(predefined_hotspots_list, hotspot_list, sightings_dict, errors, sci_name_map)
+            sightings_notification = new_ebird_api_sightings.union(new_gmail_sightings)
+            save_pkl(HOTSPOTS_FILE, hotspot_list)
+            save_pkl(SIGHTINGS_FILE, sightings_dict)
+            for region in regions:                                           # Generate alert text
+                push_alert(set(sightings_dict.values()), False, region)
+            push_alert(sightings_notification, True)                         # Generate notification text
+        else:
+            status = "No internet - sync failed"
+        
+        #debug_species(species_store)
+        end_time = dt2.now()
+        done = f'Done! Took {end_time - start_time}'
+        logger.info(done)
+        #show_loc_plot(get_gdf_generic(get_stn_df()), get_gdf_generic(get_hotspot_df(hotspot_list)))
+        status = "Sync success"
+        
+    except Exception as e:
+        status = "Sync failed"
+    
+    with open("Settings.inc", "r", encoding="utf-8") as f:
+        lines = f.readlines()
+    f.close()
+    
+    for i in range(len(lines)):
+        if lines[i].find("LastRefreshStatus"):
+            lines[i] = lines[i][:lines[i].find("=")+1] + status
+            break
+    
+    with open("Settings.inc", "w", encoding="utf-8") as f:
+        f.writelines(lines)
+    f.close()
 
 if __name__ == "__main__":
     main()

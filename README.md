@@ -12,11 +12,14 @@ This widget minimally requires an eBird API key to function. You can obtain your
 Once you have your key, install the widget and input your API key.
 
 # Usage and legend
-**\[N\]:** Your target (lifer) birds  
+**\[N\]:** Your target (lifer) birds
 **\[R\]:** Birds that are rare for the selected region and date
 
-For rare sightings, confirmed sightings have the location text in white, while unconfirmed sightings are grey.  
+Rare sightings that are confirmed are highlighted in white. Rare but unconfirmed sightings are grey.  
 Sightings that are not considered rare are always grey, since eBird does not review these for confirmation.
 
 # Settings
 ...
+
+# Miscellaneous
+This was made partly via AI tools.

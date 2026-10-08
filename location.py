@@ -276,8 +276,8 @@ transit_prefix_sg = {
     "LRT": ["BP", "SE", "SW", "PE", "PW", "SK", "STC", "PTC"]
 }
 transit_prefix_tpe = {
-    "TPE-MRT": ["R", "Y", "G", "BL", "O", "BR"], # Tamsui-Xinyi/Circular/Songshan-Xindian/Bannan/Zhonghe-Xinlu/Wenhu
-    "TPE-LRT": ["V", "K"], # Danhai/Ankeng
+    "TPE-MRT": ["R", "G", "BL", "O", "BR"], # Tamsui-Xinyi/Songshan-Xindian/Bannan/Zhonghe-Xinlu/Wenhu
+    "NWT-LRT": ["K", "LB", "V", "Y"], # Danhai/Sanying/Ankeng/Circular
     "TYU-MRT": ["A"], # Taoyuan
 }
 tw_regex = [
@@ -300,13 +300,12 @@ tw_regex = [
     # Generic case
     (r'^([^,]+),?', 1)
 ]
-
 '''
     "TW-TPE": Region("TW-TPE", "Taipei City", transit_prefix_tpe, tw_regex,
         handlers=[]),
     "TW-TNN": Region("TW-TNN", "Tainan City", {}, tw_regex,
-        handlers=[])'''
-
+        handlers=[])
+'''
 region_list = {
     "SG": Region("SG", "Singapore", transit_prefix_sg, [(r"^(.*?)(?:$|[^\d\w\s])", 1)], 
         handlers=[handler_predefined_loc]),

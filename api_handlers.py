@@ -19,7 +19,8 @@ Gmail API handlers
 '''
 SCOPES = ["https://www.googleapis.com/auth/gmail.modify"]
 LAST_PROCESSED_FILE = "last_processed_email.txt"
-TOKEN_FILE = "token.json"
+TOKEN_FILE = "secrets/token.json"
+CRED_FILE = "secrets/credentials.json"
 
 # Text parsers
 
@@ -31,9 +32,9 @@ def get_last_recent_timestamp() -> int:
         return int(Path(LAST_PROCESSED_FILE).read_text().strip())
     except ValueError:
         return int(dt2.now().timestamp())
-def set_unix_timestamp(timestamp: int):
-    Path(LAST_PROCESSED_FILE).write_text(str(timestamp))
-    logger.debug("Wrote timestamp " + str(timestamp) + " to file")
+def set_unix_timestamp(timestamp: str):
+    Path(LAST_PROCESSED_FILE).write_text(timestamp)
+    logger.debug("Wrote timestamp " + timestamp + " to file")
 
 def get_gmail_service() -> Resource:
     '''Authenticates and returns the Gmail service.'''
@@ -48,7 +49,7 @@ def get_gmail_service() -> Resource:
         if creds and creds.expired and creds.refresh_token:
             creds.refresh(Request())
         else:
-            flow = InstalledAppFlow.from_client_secrets_file("credentials.json", SCOPES)
+            flow = InstalledAppFlow.from_client_secrets_file(CRED_FILE, SCOPES)
             creds = flow.run_local_server(port=0)
         Path(TOKEN_FILE).write_text(creds.to_json())
         logger.info("Refreshed token successfully")
@@ -153,10 +154,10 @@ def parse_species_snippets(bodies: list[str]) -> list[list[str]]:
         if tail_idx == -1:
             logging.warning("No footer text found. Skipping email")
             continue
-        
+        '''
         for line in body[head_idx+1:tail_idx]:
             pass
-            
+        '''    
         observation_list = list(
             map( # 
                 lambda snip: [line.strip() for line in snip.splitlines() if (line.strip())], # Get non-empty lines
@@ -186,7 +187,7 @@ def call_api_gmail() -> tuple[list, int] | None:
 '''
 eBird API handlers
 '''
-def call_api_ebird(url: str) -> Optional[list[dict] | bool]:
+def call_api_ebird(url: str) -> Optional[list[dict] | dict]:
     '''
     Calls the eBird API to retrieve bird sighting data.
     
@@ -194,12 +195,11 @@ def call_api_ebird(url: str) -> Optional[list[dict] | bool]:
     :type url: str
     '''
     logger.info(f'Calling eBird API: {url}')
-    try:
-        payload = {}
-        headers = {'X-eBirdApiToken': authentication.ebird_auth}
-        sightings_ebird: list[dict] = requests.request("GET", url, headers=headers, data=payload).json()
-        return sightings_ebird
-    except Exception as e:
-        logger.error("Failed to call the eBird API:")
-        logger.error(e)
-        return False
+    payload = {}
+    headers = {'X-eBirdApiToken': authentication.ebird_auth}
+    result: requests.Response = requests.get(url, headers=headers, data=payload)
+    if (result.status_code != 200):
+        logger.error(f"eBird API error {result.status_code}")
+        return []
+    data: list[dict] | dict = result.json()
+    return data

@@ -1,3 +1,4 @@
+from initialisations import configStore
 from species import Species as Sp, speciesStore
 from datetime import date as dt
 from location import Location as Loc
@@ -10,6 +11,26 @@ logger = logging.getLogger(__name__)
 
 class Sighting:
     def __init__(self, species: Sp, sci_name: str, date: dt, location: Loc, confirmed: int, checklist: str, rare_sighting: Optional[bool] = None) -> None:
+        """_Represents sightings on eBird, with some special cases._
+
+        Args:
+            species (Sp): _The species code (based on eBird)_
+            sci_name (str): _The species's scientific name (based on eBird)_
+            date (dt): _The date the sighting was recorded. If two sightings share the same species, location, and date, they will be merged together._
+            location (Loc): _Where the sighting was recorded._
+            confirmed (int): _Whether the sighting was confirmed, with the following ruleset:_
+        
+                -1: The sighting was not found in eBird, and is pending removal from the local database. This should never exist if the widget is not refreshing.
+
+                0: The sighting is not confirmed.
+
+                1: The sighting is confirmed.
+
+                2: The sighting does not have a confirmation status; it is not a rare sighting.
+            
+            checklist (str): _The checklist ID (based on eBird)_
+            rare_sighting (Optional[bool], optional): _Whether this is a rare sighting. Defaults to None (i.e. false)._
+        """
         self.species: Sp = species
         self.species_name: str = sci_name
         self.date: dt = date
@@ -55,7 +76,9 @@ def str_alert(sighting: Sighting) -> str:
         str: A string in the following format:
         location_name [R][C]
     """
-    return f"{sighting.location.name} {sighting.str_rare(True)}{sighting.str_confirmed(True)}".strip()
+    return (sighting.location.name + " "
+            + sighting.str_rare(True)
+            + sighting.str_confirmed(True))
 
 def fmt_species_sighting_date(sightings: set) -> dict[str, dict[dt, str]]:
     sighting_strings: dict[str, dict[dt, str]] = {}
@@ -69,8 +92,7 @@ def fmt_species_sighting_date(sightings: set) -> dict[str, dict[dt, str]]:
     
     return sighting_strings
 
-
-def validate_sighting(sighting: Sighting, raw_data_store: dict[str, list[dict]]) -> bool:
+def validate_sighting(sighting: Sighting, config: configStore) -> bool:
     """
     Checks whether a sighting still exists in eBird.
     This is useful for checking if a sighting was removed and the same should be done in the widget database.
@@ -81,16 +103,18 @@ def validate_sighting(sighting: Sighting, raw_data_store: dict[str, list[dict]])
     Returns:
         bool: Returns True if the sighting was found in eBird, otherwise returns False.
     """
-    if sighting.rare_sighting == False:
-        logging.warning("Sighting is not rare")
+    recent_obs_url = f"https://api.ebird.org/v2/data/obs/{sighting.location.region}/recent/{sighting.species}?back={config['AlertHistoryDays']}"
+    reference_sightings = call_api_ebird(recent_obs_url)
+    if not reference_sightings: # list is empty = no sightings found, or API call failed
         return True
-    species_code = sighting.species.species_code
-    for rare_sighting in raw_data_store[sighting.location.region]:
-        if rare_sighting["subId"] == sighting.checklist and rare_sighting["speciesCode"] == species_code:
+    
+    for existing_sighting in reference_sightings:
+        if existing_sighting["subId"] == sighting.checklist and existing_sighting["speciesCode"] == sighting.species.species_code:
             return True
-    return False
+    
+    return False # not found in eBird
 
-def gen_sighting(species: Sp, date: dt, location: Loc, confirmed: int, checklist: str, rare_sighting: Optional[bool], sighting_list: sightingStore) -> Optional[Sighting]:
+def gen_sighting(species: Sp, date: dt, location: Loc, confirmed: int, checklist: str, is_rare: bool, sighting_list: sightingStore) -> Optional[Sighting]:
     """Generates a Sighting object.
 
     Args:
@@ -99,7 +123,7 @@ def gen_sighting(species: Sp, date: dt, location: Loc, confirmed: int, checklist
         location (Loc): Where the sighting occurred.
         confirmed (int): Whether the sighting was reviewed by eBird and confirmed.
         checklist (str): The eBird checklist ID.
-        rare_sighting (Optional[bool]): Whether the sighting is considered rare.
+        is_rare (bool): Whether the sighting is considered rare.
         sighting_list (list[Sighting]): The list of sightings (for all species) to add this sighting to.
 
     Returns:
@@ -110,10 +134,10 @@ def gen_sighting(species: Sp, date: dt, location: Loc, confirmed: int, checklist
         existing_sighting = sighting_list[species_chash]
         logging.info(f"Found an identical sighting at {str(existing_sighting.location)}")
         if confirmed:
-            sighting_list[species_chash].confirmed = True # Update existing sighting to true if any sighting was confirmed for that date
+            sighting_list[species_chash].confirmed = confirmed # Update existing sighting to true if any sighting confirmed for that date
         return
     
-    sighting = Sighting(species, species.sci_name, date, location, confirmed, checklist, rare_sighting)
+    sighting = Sighting(species, species.sci_name, date, location, confirmed, checklist, is_rare)
     sighting_list[species_chash] = sighting
     species.sightings[species_chash] = sighting
     return sighting
@@ -129,7 +153,7 @@ def del_sighting_multi(sightings_store: sightingStore, species: Optional[Sp], da
         return
     
     if (date and location) and not species:
-        logging.error("If date and location are specified, species must also be specified")
+        logging.error("Date and location cannot be specified together without species")
         return
     
     search = species.sightings.values() if species else sightings_store.values()
@@ -147,7 +171,7 @@ def del_sighting_multi(sightings_store: sightingStore, species: Optional[Sp], da
 
     del_condemned_sightings(condemned_sightings, sightings_store)
 
-def sightings_purge_old(sightings_store: sightingStore, raw_sightings_store: dict[str, list[dict]]):
+def sightings_purge_old(sightings_store: sightingStore, config: configStore):
     condemned_sightings: set[Sighting] = set()
     for sighting in sightings_store.values():
         if (
@@ -155,7 +179,7 @@ def sightings_purge_old(sightings_store: sightingStore, raw_sightings_store: dic
             or (
                 sighting.rare_sighting
                 and not sighting.confirmed
-                and not validate_sighting(sighting, raw_sightings_store)
+                and not validate_sighting(sighting, config)
                 )
             ):
             condemned_sightings.add(sighting)

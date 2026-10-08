@@ -7,9 +7,76 @@ from time import sleep
 from traceback import extract_tb
 from configparser import ConfigParser
 from datetime import date as dt, datetime as dt2, timedelta
+from json_handler import save_json, load_json
 from typing import TypeAlias
     
-configStore: TypeAlias = dict[str, int|float|str|dt|dt2]
+configStore: TypeAlias = dict[str, float|str|list]
+
+DEFAULT_CONFIG = {
+    "Debug": False,                         # enables more logs and disables auto-refresh
+    # "OverrideFileReading": False,           
+    "OfflineMode": False,
+    "ExcludeByRegion": True,                # whether to consider lifers at a regional level or a world level
+    "DarkMode": True,
+    "AutoRefresh": True,
+    "RefreshRate": 15,
+    "NightRefresh": True,                   # refresh rate between 7pm and 6am next day
+    "NightRefreshRate": 60,                 # setting to 0 disables auto refresh at night
+    # "HideLifeListSpecies": True,
+    "HideUnconfirmedSightings": False,
+    "AlertHistoryDays": 7,                  # API calls will limit themselves to this length
+    "Regions": ["SG"],
+    # "SingleList": False,                  # Sightings from all regions will be put in a single list instead of per-region
+    "SelectedRegion": "SG"
+}
+
+DARK_COLOURS = {
+    "colourDeny":
+        "225,54,75,255",
+    "colourFront":
+        "224,224,224,224",
+    "colourBack":
+        "32,32,32,224",
+    "colourShade":
+        "192,192,192",
+    "colourShade2":
+        "96,96,96,0",
+    "colourTitleText":
+        "115,190,132,255",
+    "colourRare":
+        "49,111,230,255",
+    "colourNR":
+        "127,177,255,255",
+    "colourNeed":
+        "69,133,254,255",
+    "colourLink":
+        "0,102,255,255"
+}
+
+LIGHT_COLOURS = {
+    "colourDeny":
+        "225,54,75,255",
+    "colourFront":
+        "32,32,32,224",
+    "colourBack":
+        "224,224,224,160",
+    "colourShade":
+        "16,16,16",
+    "colourShade2":
+        "224,224,224,0",
+    "colourTitleText":
+        "54,130,75,255",
+    "colourRare":
+        "22,95,213,255",
+    "colourNR":
+        "0,22,142,255",
+    "colourNeed":
+        "0,64,180,255",
+    "colourLink":
+        "0,102,255,255"
+}
+
+COLOUR_THEMES = [DARK_COLOURS, LIGHT_COLOURS]
 '''
 {
         "Hotspot Name":"",
@@ -55,37 +122,21 @@ v0.2 beta:
 def is_vscode() -> bool:
     return ("TERM_PROGRAM" in os.environ and os.environ["TERM_PROGRAM"] == "vscode")
 
-def get_config(config_file: str) -> tuple[configStore, set]:
-    """
-    Gets the configurations and regions from Settings.inc.
-    """
-    config = ConfigParser()
-    config.optionxform = lambda optionstr: optionstr
-    config.read(config_file)
-    config_data = {}
-    regions_data: set[str] = set()
-    for key, value in config["Variables"].items():
-        if key.startswith("Region") and value:
-            regions_data.add(value)
-            continue
-        key = re.sub(r"(.)([A-Z])", r"\1_\2", key).lower().replace("setting_", "")
-        try:
-            int_value = int(value)
-            config_data[key] = int_value
-        except (ValueError, TypeError) as e:
-            config_data[key] = value
-    
-    if is_vscode():
-        config_data["debug"] = 2
+def reset_config(config_file: str):
+    """Resets all widget settings to their defaults.
 
-    config_data["now"] = dt2.now()
-    config_data["cutoff_time"] = config_data["now"] - timedelta(days=int(config_data["max_days"]))
-    config_data["cutoff_unix"] = int(config_data["cutoff_time"].timestamp())
-    config_data["cutoff_date"] = config_data["cutoff_time"].date()
-    config_data["cutoff_date_str"] = config_data["cutoff_date"].isoformat()
-    return config_data, regions_data
+    Args:
+        config_file (str): The config file path.
+    """
+    save_json(config_file, DEFAULT_CONFIG)
 
-def log_init(config_data: configStore) -> logging.Logger:
+def get_config(config_file: str) -> tuple[dict, list]:
+    config = load_json(config_file)
+    if not isinstance(config, dict):
+        return DEFAULT_CONFIG, DEFAULT_CONFIG["Regions"]
+    return config, config["Regions"]
+
+def log_init(config: configStore) -> logging.Logger:
     '''
     Initialises the Logger.
     
@@ -97,6 +148,7 @@ def log_init(config_data: configStore) -> logging.Logger:
     logger = logging.getLogger()
     if logger.handlers:
         return logger
+    
     __CURR_LOG = "ebird_latest.log"
     __PREV_LOG = "ebird_prev.log"
     __TMP_LOG = "tempy.log"
@@ -105,15 +157,14 @@ def log_init(config_data: configStore) -> logging.Logger:
     file.close()
     if content != dt2.now().date().isoformat():
         os.rename(__CURR_LOG, __TMP_LOG)
-        with open(__PREV_LOG, 'w') as f:
-            pass
+        with open(__PREV_LOG, 'w') as f: pass # clear log
         os.rename(__PREV_LOG, __CURR_LOG)
         os.rename(__TMP_LOG, __PREV_LOG)
     
     format = logging.Formatter("%(asctime)s - %(levelname)s: %(message)s")
     logger.setLevel(logging.DEBUG)
     fh = logging.FileHandler(__CURR_LOG, encoding="utf-8")
-    if config_data["debug"] or is_vscode():
+    if config["Debug"] or is_vscode():
         fh.setLevel(logging.DEBUG)
     else:
         fh.setLevel(logging.INFO)
@@ -128,7 +179,7 @@ def log_init(config_data: configStore) -> logging.Logger:
 logger = logging.getLogger(__name__)
 
 # Time
-def chk_night_mode() -> int:
+def chk_night_mode() -> bool:
     '''
     Checks the night mode status.
     
@@ -142,10 +193,10 @@ def chk_night_mode() -> int:
     :rtype: int
     '''
     
-    return int(not 6 < dt2.now().hour < 20)
+    return (not 6 < dt2.now().hour < 20)
 
 # Internet
-def chk_connection(config_data: configStore) -> int:
+def chk_connection(config: configStore) -> int:
     '''
     Checks for internet connection.
     
@@ -156,7 +207,7 @@ def chk_connection(config_data: configStore) -> int:
         - 2: Offline mode, regardless of connection. (no APIs will be called)
     :rtype: int
     '''
-    if config_data["offline_mode"]:
+    if config["OfflineMode"]:
         logger.info("Offline mode is on. No internet connection required")
         return 2
     for count in range(3):

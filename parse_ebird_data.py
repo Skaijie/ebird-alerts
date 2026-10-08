@@ -61,7 +61,7 @@ def process_gmail_data(predefined_hotspots: list[dict], hotspots: list[Hotspot],
     if (gmail_sightings := call_api_gmail()):
         snippets = parse_species_snippets(gmail_sightings[0])
         notify_sightings = parse_species_gmail(snippets, predefined_hotspots, hotspots, sightings, sciname_map)
-        set_unix_timestamp(gmail_sightings[1])
+        set_unix_timestamp(str(gmail_sightings[1]))
     else:
         errors["Gmail"] = True
         notify_sightings = set()
@@ -84,11 +84,12 @@ def parse_species_gmail(
     notify_sightings = set()
 
     for snip in snippets:
+        snip_str = "\n".join(snip)
         try:
             name_line, date_line, loc_line, coords_line, checklist_line = snip[:5]
-            loc_line = loc_line[2:]
+            is_rare = bool(len(snip) > 5)
         except ValueError:
-            logger.error(f"Snippet does not have enough lines: {snip}")
+            logger.error(f"Snippet does not have enough lines: {snip_str}")
             continue
 
         if (not (
@@ -98,18 +99,19 @@ def parse_species_gmail(
             (coords    := _parse_coords(coords_line)) and
             (checklist := _parse_checklist(checklist_line)))
         ):
-            logger.warning("Could not parse for the following snippet:\n" + "\n".join(snip))
+            logger.warning("Could not parse for the following snippet:\n" + snip_str)
             continue
 
         if date < (dt2.today().date() - timedelta(days=7)):
-            logger.info("Skipped a sighting older than the cutoff date:\n" + "\n".join(snip))
+            logger.info("Skipped a sighting older than the cutoff date:\n" + snip_str)
             continue
 
         species.need.add(region)
         confirmed = ("CONFIRMED" in name_line)
+        is_rare = (bool(len(snip) > 5) or confirmed)
         loc = gen_location(loc_line, coords, region, predefined_hotspots, hotspots)
 
-        if (sighting := gen_sighting(species, date, loc, confirmed, checklist, None, sightings)):
+        if (sighting := gen_sighting(species, date, loc, confirmed, checklist, is_rare, sightings)):
             notify_sightings.add(sighting)
             logger.debug(f"New sighting for notification: {str(sighting)}")
 
@@ -172,7 +174,7 @@ def get_ebird_offline(region: str) -> Optional[list[dict] | bool]:
         logger.error("load_offline_ebird: ", e)
         return []
     
-def get_ebird_data(regions: set[str], errors: dict, config: configStore) -> dict[str, list[dict]]:
+def get_ebird_data(regions: list, errors: dict, config: configStore) -> dict[str, list[dict]]:
     '''
     Calls the API to retrieve bird sightings.
     Used for rares alert and recent observations.
@@ -187,11 +189,11 @@ def get_ebird_data(regions: set[str], errors: dict, config: configStore) -> dict
     all_ebird_sightings = {}
 
     for region in regions:
-        rare_url = f"https://api.ebird.org/v2/data/obs/{region}/recent/notable?back={config['max_days']}&sppLocale=en_UK&includeProvisional=true"
+        rare_url = f"https://api.ebird.org/v2/data/obs/{region}/recent/notable?back={config['AlertHistoryDays']}&sppLocale=en_UK&includeProvisional=true"
         
         logger.info(f'Calling API for rare alerts in region [{region}]')
         regional_sightings = call_api_ebird(rare_url)
-        if regional_sightings is False:
+        if regional_sightings is None:
             errors.setdefault("eBird", set()).add(region)
             logger.error(f"Could not load eBird regional data for {region}. Attempting to load from file")
             regional_sightings = get_ebird_offline(region)

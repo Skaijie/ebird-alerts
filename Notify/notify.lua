@@ -12,10 +12,7 @@ function CheckMouseMovement()
     end
 
 function GetNotification()
-    local f = io.open(CurrentPath .. "notif.txt")
-    if not f then print("File does not exist: \"" .. CurrentPath .. "\"") return end
-    local notifLines = f:read("*all")
-    f:close()
+    local notifLines = ReadFile(CurrentPath .. "notif.txt")
     if notifLines == "" then
         SKIN:Bang("!DeactivateConfig", "birds\\Notify")
         print("No new notifications")
