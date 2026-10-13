@@ -65,15 +65,10 @@ speciesStore: TypeAlias = dict[str, Species]
 # -------------------------
 
 def get_sighting_dates(species: Species) -> set[dt]:
-    if not species.sightings:
-        return set()
     return set([sighting.date for sighting in species.sightings])
 
 def get_regions(species: Species) -> set:
-    region_set = set()
-    for sighting in species.sightings:
-        region_set.add(sighting.location.region)
-    return region_set
+    return set([sighting.location.region for sighting in species.sightings])
 
 def map_names(target_store: speciesStore) -> tuple[speciesStore, speciesStore]:
     sci_lookup = {}
@@ -87,13 +82,13 @@ def species_alert_prename(species: Species, region: Optional[str] = None) -> str
     return f"{species.get_need_prefix(region)}{species.common_name}: "
 def filter_sightings(species: Species, target_date: Optional[dt] = None, region: Optional[str] = None, confirmed: bool = False) -> set:
     filtered_sightings: set = set()
-    if not filtered_sightings:
-        for sighting in species.sightings:
-            if ((target_date and target_date != sighting.date) or
-                (region and region != sighting.location.region) or
-                (confirmed and not sighting.confirmed)):
-                continue
-            filtered_sightings.add(sighting)
+    #if not filtered_sightings:
+    for sighting in species.sightings:
+        if ((target_date and target_date != sighting.date) or
+            (region and region != sighting.location.region) or
+            (confirmed and not sighting.confirmed)):
+            continue
+        filtered_sightings.add(sighting)
     return filtered_sightings
 
 def parse_ebird_lifers(lifer_sp_path: str, sci_lookup: speciesStore) -> set[str]:

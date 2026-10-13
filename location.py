@@ -59,7 +59,7 @@ class Station(Location):
                     break
             else: # runs only if loop ends naturally; no alphacode found
                 has_transit_types.setdefault("Other", []).append(code)
-                logger.error("Invalid code detected: " + code)
+                logger.warning("Invalid code detected: " + code)
         return "/".join([key for key, is_transit in has_transit_types.items() if is_transit is True]).strip()
     
     def get_disp_str(self) -> str:

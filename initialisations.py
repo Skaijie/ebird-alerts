@@ -195,40 +195,7 @@ def chk_night_mode() -> bool:
     
     return (not 6 < dt2.now().hour < 20)
 
-# Internet
-def chk_connection(config: configStore) -> int:
-    '''
-    Checks for internet connection.
-    
-    :return: An integer depending on the connection status:
-        
-        - 0: Connection failed.
-        - 1: Connection successful.
-        - 2: Offline mode, regardless of connection. (no APIs will be called)
-    :rtype: int
-    '''
-    if config["OfflineMode"]:
-        logger.info("Offline mode is on. No internet connection required")
-        return 2
-    for count in range(3):
-        try:
-            requests.get("https://www.google.com/search", timeout=10)
-            logger.info("Internet connection established")
-            return 1 # Connected successfully
-        except (requests.ConnectionError, requests.Timeout):
-            logger.error('Could not establish a connection! Trying again in 10 seconds')
-            sleep(10)
-    logger.error('Failed to establish a connection.')
-    return 0 # Connection failed
-
 # Other
-def error_output(e):
-    exc_traceback = sys.exc_info()[2]
-    tb_list = extract_tb(exc_traceback)
-    line_number_local = tb_list[0].lineno
-    line_number = tb_list[-1].lineno
-    error_msg = f"Error at local line {line_number_local} @ traceback end line {line_number}: {e}"
-    logger.error(error_msg)
 def char_diff_check(str_1: str, str_2: str) -> float:
     str_1, str_2 = str_1.lower(), str_2.lower()
     if str_1 is None or str_2 is None:

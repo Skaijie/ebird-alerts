@@ -103,7 +103,7 @@ def validate_sighting(sighting: Sighting, config: configStore) -> bool:
     Returns:
         bool: Returns True if the sighting was found in eBird, otherwise returns False.
     """
-    recent_obs_url = f"https://api.ebird.org/v2/data/obs/{sighting.location.region}/recent/{sighting.species}?back={config['AlertHistoryDays']}"
+    recent_obs_url = f"https://api.ebird.org/v2/data/obs/{sighting.location.region}/recent/{sighting.species}?back={config['AlertHistoryDays']}" # url for recent observations of a species (if any) within alert history length
     reference_sightings = call_api_ebird(recent_obs_url)
     if not reference_sightings: # list is empty = no sightings found, or API call failed
         return True
@@ -149,12 +149,10 @@ def del_condemned_sightings(condemned_sightings: set[Sighting], sightings_store:
 
 def del_sighting_multi(sightings_store: sightingStore, species: Optional[Sp], date: Optional[dt], location: Optional[Loc]):
     if not (species or date or location):
-        logging.error("At least one parameter must be specified")
-        return
+        raise TypeError("At least one parameter must be specified")
     
     if (date and location) and not species:
-        logging.error("Date and location cannot be specified together without species")
-        return
+        raise TypeError("Species must be specified if both date and location are specified")
     
     search = species.sightings.values() if species else sightings_store.values()
 

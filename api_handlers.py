@@ -7,6 +7,7 @@ from json_handler import *
 from tqdm import tqdm
 from pathlib import Path
 from google.auth.transport.requests import Request
+from google.auth.exceptions import RefreshError
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow
 from googleapiclient.discovery import build, Resource
@@ -30,8 +31,10 @@ def get_last_recent_timestamp() -> int:
     '''
     try:
         return int(Path(LAST_PROCESSED_FILE).read_text().strip())
-    except ValueError:
+    except Exception:
+        logger.warning("Could not find parse a timestamp, using current time", exc_info=True)
         return int(dt2.now().timestamp())
+
 def set_unix_timestamp(timestamp: str):
     Path(LAST_PROCESSED_FILE).write_text(timestamp)
     logger.debug("Wrote timestamp " + timestamp + " to file")
@@ -40,25 +43,28 @@ def get_gmail_service() -> Resource:
     '''Authenticates and returns the Gmail service.'''
     logger.info("Calling Gmail API")
     creds = None
-    if os.path.exists(TOKEN_FILE) and Path(TOKEN_FILE).read_text():
+    try:
         creds = Credentials.from_authorized_user_file(TOKEN_FILE, SCOPES)
-    if not creds or not creds.valid:
-        logger.info("Refreshing credential token. A prompt may appear to login")
-        if os.path.exists(TOKEN_FILE):
-            os.remove(TOKEN_FILE)
-        if creds and creds.expired and creds.refresh_token:
+        if creds and creds.token_state == creds.token_state.INVALID and creds.refresh_token:
+            logger.info("Refreshing credential token. A prompt may appear to login")
             creds.refresh(Request())
-        else:
-            flow = InstalledAppFlow.from_client_secrets_file(CRED_FILE, SCOPES)
-            creds = flow.run_local_server(port=0)
+        flow = InstalledAppFlow.from_client_secrets_file(CRED_FILE, SCOPES)
+        creds = flow.run_local_server(port=0)
         Path(TOKEN_FILE).write_text(creds.to_json())
         logger.info("Refreshed token successfully")
-    logger.info("Obtained Gmail credentials")
-    return build("gmail", "v1", credentials=creds, cache_discovery=False)
+        logger.info("Obtained Gmail credentials")
+        return build("gmail", "v1", credentials=creds, cache_discovery=False)
+    except FileNotFoundError:
+        logger.exception("Could not find token file")
+        raise
+    except (requests.ConnectionError, RefreshError):
+        logger.exception("A connection error occurred")
+        raise
+    
 def decode_part(body_data) -> str:
     data = body_data.get("data", "")
     if not data:
-        return ""
+        raise ValueError("Body is empty")
     # Fix padding and decode
     return urlsafe_b64decode(data + "===").decode(errors="ignore")
 def get_mail_body(payload) -> Optional[str]:
@@ -86,8 +92,8 @@ def get_gmail_bodies(service, max_results: int=500, cutoff: int = 7) -> tuple[li
     Fetches bodies of all 'photography' emails newer than the local record.
     Returns a list of strings (email bodies).
     """
-    cutoff = cutoff + 1     # Shift the cutoff date by 1, as the gmail request is sent as "after:date"
-    email_file = "email_bodies.pkl"
+    cutoff += 1     # Shift the cutoff date by 1, as the gmail request is sent as "after:date"
+    EMAIL_FILE = "email_bodies.pkl"
     last_recent_timestamp = get_last_recent_timestamp()
     unix_timestamp_latest = last_recent_timestamp
     email_bodies = []
@@ -135,7 +141,8 @@ def get_gmail_bodies(service, max_results: int=500, cutoff: int = 7) -> tuple[li
         if not page_token:
             break
     
-    save_pkl(email_file, email_bodies)
+    if email_bodies:
+        save_pkl(EMAIL_FILE, email_bodies)
     return email_bodies, int(unix_timestamp_latest)
 
 def parse_species_snippets(bodies: list[str]) -> list[list[str]]:
@@ -154,12 +161,9 @@ def parse_species_snippets(bodies: list[str]) -> list[list[str]]:
         if tail_idx == -1:
             logging.warning("No footer text found. Skipping email")
             continue
-        '''
-        for line in body[head_idx+1:tail_idx]:
-            pass
-        '''    
-        observation_list = list(
-            map( # 
+        
+        observation_list: list[list[str]] = list(
+            map( 
                 lambda snip: [line.strip() for line in snip.splitlines() if (line.strip())], # Get non-empty lines
                 re.split(r"\n\s*\n(?=(?:.*?\(.*?\) \(.*?\))|\*)", # Use regex to determine species snips
                 body[head_idx:tail_idx])[1:] # Search in culled part of body
@@ -168,21 +172,20 @@ def parse_species_snippets(bodies: list[str]) -> list[list[str]]:
         for snip in observation_list:
             new_snip = [snip[0]]
             for line in snip[1:]:
-                if line[0] == "-": # Next information line
+                if line.startswith("-"): # Next information line
                     new_snip.append(line)
                 else:              # Overflow of info to next line
                     new_snip[-1] += f" {line}"
             snippets.append(new_snip) # Add formatted snip to data
     return snippets
 
-def call_api_gmail() -> tuple[list, int] | None:
+def call_api_gmail() -> Optional[tuple[list, int]]:
     try:
         gmail_svc = get_gmail_service()
         bodies, timestamp = get_gmail_bodies(gmail_svc)
         return bodies, timestamp
-    except Exception as e:
-        logger.error("Error while retrieving data from Gmail API:")
-        logger.error(e)
+    except Exception:
+        logger.error("Error while retrieving data from Gmail API:", exc_info=True)
 
 '''
 eBird API handlers
@@ -199,7 +202,6 @@ def call_api_ebird(url: str) -> Optional[list[dict] | dict]:
     headers = {'X-eBirdApiToken': authentication.ebird_auth}
     result: requests.Response = requests.get(url, headers=headers, data=payload)
     if (result.status_code != 200):
-        logger.error(f"eBird API error {result.status_code}")
-        return []
+        raise requests.ConnectionError(f"eBird API error {result.status_code}")
     data: list[dict] | dict = result.json()
     return data

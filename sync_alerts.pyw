@@ -155,11 +155,10 @@ def main():
         TAXO_FILE = "datasets\\eBird_taxonomy_v2025.csv"
         SPECIES_FILE = "datasets\\ebird_taxonomy.pkl"
         
-        logger.info("Initialising updater")                            # Check night status
-        status_connection = chk_connection(config)                     # Check connection
+        logger.info("Initialising updater")
         predefined_hotspots_list, hotspot_list = setup_hotspots(HOTSPOTS_FILE, HOTSPOTS_PREDEF_FILE)
         
-        if status_connection:                                               # Prepare API status call
+        try:
             errors = {}
             species_dict = setup_taxonomy(TAXO_FILE, SPECIES_FILE)
             sightings_dict = setup_sightings(SIGHTINGS_FILE)
@@ -175,7 +174,7 @@ def main():
             for region in regions:                                           # Generate alert text
                 push_alert(set(sightings_dict.values()), False, region)
             push_alert(sightings_notification, True)                         # Generate notification text
-        else:
+        except (requests.ConnectionError, RefreshError):
             status = "No internet - sync failed"
         
         #debug_species(species_store)

@@ -41,21 +41,22 @@ def _parse_coords(line: str) -> Optional[Tuple[float, float]]:
         return (float(match.group(1).strip()), float(match.group(2).strip()))
     
     logger.info(f"Could not find coords: {line}")
-    return None
 def _parse_checklist(line: str) -> Optional[str]:
     if ((index := line.rfind("S")) != -1):
         return line[index:]
+    
+    logger.info(f"Could not find checklist: {line}")
      
 def load_offline_gmail(predefined_hotspots: list[dict], hotspots: list[Hotspot], sightings: sightingStore, sci_lookup: speciesStore):
-    mails = "email_bodies.pkl"
+    EMAIL_FILE = "email_bodies.pkl"
     try:
-        raw_mail_data = load_pkl(mails)
-        if not raw_mail_data:
-            return
+        raw_mail_data = load_pkl(EMAIL_FILE)
         snippets_data = parse_species_snippets(raw_mail_data)
         parse_species_gmail(snippets_data, predefined_hotspots, hotspots, sightings, sci_lookup)
-    except Exception as e:
-        logger.error(e)
+    except FileNotFoundError:
+        logger.error("Could not find " + EMAIL_FILE, exc_info=True)
+    except Exception:
+        logger.error("Something went wrong", exc_info=True)
 
 def process_gmail_data(predefined_hotspots: list[dict], hotspots: list[Hotspot], sightings: sightingStore, errors: dict, sciname_map: speciesStore) -> set:
     if (gmail_sightings := call_api_gmail()):
@@ -161,17 +162,17 @@ def parse_species_ebird(raw_sightings: dict[str, list[dict]], all_species: speci
     logger.info("eBird parsing finished")
     return new_sightings
 
-def get_ebird_offline(region: str) -> Optional[list[dict] | bool]:
+def get_ebird_offline(region: str) -> list[dict]:
     '''
     Called when configs["offline_mode"] == 1
     '''
+    target_file = f"Raw eBird Data\\rare_obs_{region}.json"
     try:
-        target_file = f"Raw eBird Data\\rare_obs_{region}.json"
         logger.info(f'Calling data for {region} from file: {target_file}')
         sightings_ebird: list = load_json(target_file)
         return sightings_ebird
-    except Exception as e:
-        logger.error("load_offline_ebird: ", e)
+    except FileNotFoundError:
+        logger.exception("Could not find the file " + target_file)
         return []
     
 def get_ebird_data(regions: list, errors: dict, config: configStore) -> dict[str, list[dict]]:
