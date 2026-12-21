@@ -1,14 +1,13 @@
 import logging
 import os
-import sys
 import re
 import requests
-from traceback import extract_tb
-from time import sleep
-from datetime import datetime as dt2, timedelta
-from json_handler import save_json, load_json
-from typing import TypeAlias
+import sys
 from configparser import ConfigParser
+from datetime import datetime as dt2, timedelta
+from time import sleep
+from traceback import extract_tb
+from typing import TypeAlias
     
 configStore: TypeAlias = dict[str, float|str|list]
 

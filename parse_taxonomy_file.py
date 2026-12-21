@@ -1,7 +1,6 @@
 from csv import DictReader
 from species import Species, speciesStore
-from json_handler import load_pkl, save_pkl
-import os
+from json_handler import save_pkl
 
 def taxonomy_to_obj(from_taxo_file: str, to_species_file: str) -> speciesStore:
     species_dict = {}

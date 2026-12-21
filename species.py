@@ -1,7 +1,7 @@
 from functools import total_ordering
-from location import *
+from location import Hotspot
 from pathlib import Path
-from typing import TypeAlias
+from typing import TypeAlias, Optional
 from datetime import date as dt
 import pandas as pd
 
@@ -83,31 +83,19 @@ def map_names(target_store: speciesStore) -> tuple[speciesStore, speciesStore]:
         name_lookup[species.common_name.lower()] = species
     return sci_lookup, name_lookup
 
-def species_alert_prename(species: Species, region: Optional[str]=None) -> str:
-    return f"{species.get_need_prefix(region)}{species.common_name}: "
-def filter_sightings(species: Species, target_date: Optional[dt]=None, region: Optional[str]=None, confirmed: bool=False) -> set:
-    filtered_sightings: set = set()
-    if not filtered_sightings:
-        for sighting in species.sightings:
-            if ((target_date and target_date != sighting.date) or
-                (region and region != sighting.location.region) or
-                (confirmed and not sighting.confirmed)):
-                continue
-            filtered_sightings.add(sighting)
-    return filtered_sightings
-
-def parse_ebird_lifers(lifer_sp_path: str, sci_lookup: speciesStore) -> set[str]:
-    ebird_lifers = set(pd.read_csv(lifer_sp_path)["Scientific Name"].tolist())
+def parse_lifers(lifer_sp_path: str, sci_lookup: speciesStore) -> set[str]:
+    lifers = set(pd.read_csv(lifer_sp_path)["Scientific Name"].tolist())
     excluded_species_strs = set()
     
-    for lifer_str in ebird_lifers:
+    for lifer_str in lifers:
         lifer = sci_lookup[lifer_str]
         lifer.ignore_need = True
         excluded_species_strs.add(lifer.common_name)
     
     return excluded_species_strs
 
-def update_excluded_species(lifer_sp_path: str, excluded_sp_path: str, name_lookup: speciesStore, sci_lookup: speciesStore):
+# Unused functions that I have no clue on what they are for
+'''def update_excluded_species(lifer_sp_path: str, excluded_sp_path: str, name_lookup: speciesStore, sci_lookup: speciesStore):
     excluded_sp_sci_name = set(pd.read_csv(lifer_sp_path)["Scientific Name"].tolist())
     excluded_species = set()
     
@@ -120,11 +108,13 @@ def update_excluded_species(lifer_sp_path: str, excluded_sp_path: str, name_look
             name_lookup[com_name.lower()].ignore_need = True
             excluded_species.add(com_name)
 
-def debug_species_store(species_store: speciesStore):
-    for species in species_store.values():
-        if species.sightings:
-            print(f"{species.common_name} ({species.sci_name}) ({species.species_code})")
-            print(f"Need regions: {str(species.need)}")
-            print("Sightings:")
-            for sighting in species.sightings:
-                print(str(sighting))
+def filter_sightings(species: Species, target_date: Optional[dt]=None, region: Optional[str]=None, confirmed: bool=False) -> set:
+    filtered_sightings: set = set()
+    if not filtered_sightings:
+        for sighting in species.sightings:
+            if ((target_date and target_date != sighting.date) or
+                (region and region != sighting.location.region) or
+                (confirmed and not sighting.confirmed)):
+                continue
+            filtered_sightings.add(sighting)
+    return filtered_sightings'''

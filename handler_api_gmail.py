@@ -1,33 +1,22 @@
-from datetime import date as dt
-from species import Species, speciesStore
-from location import Region, Hotspot, gen_location, region_list
 import requests
 import re
+import logging
 from base64 import urlsafe_b64decode
-from initialisations import *
-from pathlib import Path
-from typing import Tuple, Optional
-from tqdm import tqdm
-from json_handler import load_pkl, save_pkl
+from datetime import date as dt, datetime as dt2, timedelta
 from google.auth.transport.requests import Request
 from google.auth.exceptions import RefreshError
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow
 from googleapiclient.discovery import build, Resource
+from json_handler import load_pkl, save_pkl
+from location import Region, Hotspot, gen_location, region_list
+from pathlib import Path
 from sighting import gen_sighting, sightingStore, Sighting
-from datetime import timedelta
+from species import Species, speciesStore
+from tqdm import tqdm
+from typing import Tuple, Optional
 
 logger = logging.getLogger(__name__)
-'''
-Each species looks something like this:
-
-Crimson Finch (Neochmia phaeton) (1)
-- Reported Jan 1, 2026 10:10 by John Doe
-- Place Name, Country
-- Map: http://maps.google.com/?ie=UTF8&t=p&z=13&q=latAndLong
-- Checklist: https://ebird.org/checklist/S123456789
-- Comments: "If no comment, then is not considered rare by eBird, however the reverse is not always true"
-'''
 
 # Timestamp get and set
 def get_last_update_timestamp() -> float:

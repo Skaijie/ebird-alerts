@@ -13,6 +13,7 @@ def validate_sighting(sighting: Sighting, config: configStore) -> bool:
 
     Args:
         sighting (Sighting): The sighting to validate.
+        config (configStore): Config library.
 
     Returns:
         bool: Returns True if the sighting was found in eBird, otherwise returns False.

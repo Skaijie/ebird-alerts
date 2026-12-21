@@ -1,8 +1,11 @@
-import collections, logging
-from initialisations import *
-from handler_api_ebird import *
-from location import *
-from species import Species as Sp, speciesStore, map_names
+import collections
+import logging
+import re
+import requests
+import sys
+from initialisations import get_config, log_init, configStore
+from handler_api_ebird import speciesStore
+from species import Species as speciesStore, map_names
 from handler_api_gmail import gmail_api_flow
 from handler_api_ebird import ebird_api_flow
 from sighting import sightingStore, alerts_add_sighting, alerts_format_string
@@ -117,32 +120,7 @@ def setup_hotspots(hotspots_file: str, hotspots_predef_file: str):
         hotspot_list = []
     return predefined_hotspots, hotspot_list
 
-def debug_console(com_lookup: speciesStore):
-    while True:
-        user_input = input("Check data for (species/sighting/location): ").lower()
-        if user_input == "species":
-            species_input = input("Enter species name: ").lower()
-            if species_input in com_lookup:
-                print(str(com_lookup[species_input]))
-            else: print("Could not find search term")
-        elif user_input == "sighting":
-            print("Not implemented yet, try another")
-            continue
-            '''date_input = input("Enter a date (YYYY-MM-DD): ")
-            try: dt.fromisoformat(date_input)
-            except Exception:
-                print("Invalid date")
-                continue
-            species_input = input("Enter species name: ")
-            if species_input in com_lookup:
-                str(com_lookup[species_input])
-            else:
-                print("Could not find search term")
-                continue'''
-        elif user_input == "exit":
-            sys.exit()
-
-def update_settings_inc(key: str, value):
+def update_settings_inc(key: str, value: str):
     PATH_DIR = "@Resources\\Settings.inc"
     try:
         lines = Path(PATH_DIR).read_text().splitlines()
@@ -199,24 +177,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-    
-'''
-species
-  common_name
-  sci_name
-  ebird_code
-  parent
-  need // for location.region
- 
-sighting
-  datetime
-  location
-  confirmed
-  rare // ebird-allocated
-
-location
-  name
-  region
-  coords (latlon)
-  nearest_stn
-'''
