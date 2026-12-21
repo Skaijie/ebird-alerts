@@ -200,3 +200,4 @@ eBird Data/rare_obs_SG.json
 Raw eBird Data/
 @Resources/Settings.inc
 environment.yml
+*.inc
