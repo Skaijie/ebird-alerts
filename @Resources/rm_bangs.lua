@@ -15,6 +15,8 @@ function GetVar(variable) return SKIN:GetVariable(variable) end
 function SetVar(variable, assignment) SKIN:Bang("!SetVariable", variable, assignment) end
 function Redraw() SKIN:Bang("!Redraw", "#CURRENTCONFIG#") end
 function RunScript(script, func) SKIN:Bang("!CommandMeasure", script, func) end
+function EnableMeasure(measure) SKIN:Bang("!EnableMeasure", measure) end
+function DisableMeasure(measure) SKIN:Bang("!EnableMeasure", measure) end
 function Write(section, variable, string, fileLocation) SKIN:Bang("!WriteKeyValue", section, variable, string, fileLocation) end
 function WKV(variable, string, location)
     Write(location or "Variables", variable, string, "#@#Settings.inc")
