@@ -193,7 +193,10 @@ cython_debug/
 #  refer to https://docs.cursor.com/context/ignore-files
 .cursorignore
 .cursorindexingignore
-/.vscode
+.conda/
+.vscode/
 authentication.py
-/Raw eBird Data
-external_tasks.py
+eBird Data/rare_obs_SG.json
+Raw eBird Data/
+@Resources/Settings.inc
+environment.yml

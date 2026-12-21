@@ -2,6 +2,7 @@ from functools import total_ordering
 from location import *
 from pathlib import Path
 from typing import TypeAlias
+from datetime import date as dt
 import pandas as pd
 
 sightingsDict: TypeAlias = dict[tuple[dt, Hotspot], int]

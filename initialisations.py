@@ -1,11 +1,83 @@
-import logging, os, sys, re, requests
-from time import sleep
+import logging
+import os
+import sys
+import re
+import requests
 from traceback import extract_tb
-from configparser import ConfigParser
-from datetime import date as dt, datetime as dt2, timedelta
+from time import sleep
+from datetime import datetime as dt2, timedelta
+from json_handler import save_json, load_json
 from typing import TypeAlias
+from configparser import ConfigParser
     
-configStore: TypeAlias = dict[str, int|float|str|dt|dt2]
+configStore: TypeAlias = dict[str, float|str|list]
+
+DEFAULT_CONFIG = {
+    "Debug": False,                         # enables more logs and disables auto-refresh
+    # "OverrideFileReading": False,           
+    "OfflineMode": False,
+    "ExcludeByRegion": True,                # whether to consider lifers at a regional level or a world level
+    "DarkMode": True,
+    "AutoRefresh": True,
+    "RefreshRate": 15,
+    "NightRefresh": True,                   # refresh rate between 7pm and 6am next day
+    "NightRefreshRate": 60,                 # setting to 0 disables auto refresh at night
+    # "HideLifeListSpecies": True,
+    "HideUnconfirmedSightings": False,
+    "AlertHistoryDays": 7,                  # API calls will limit themselves to this length
+    "Regions": ["SG"],
+    # "SingleList": False,                  # Sightings from all regions will be put in a single list instead of per-region
+    "SelectedRegion": "SG",
+    "Font": "Lexend"
+}
+
+DARK_COLOURS = {
+    "colourDeny":
+        "225,54,75,255",
+    "colourFront":
+        "224,224,224,224",
+    "colourBack":
+        "32,32,32,224",
+    "colourShade":
+        "192,192,192",
+    "colourShade2":
+        "96,96,96,0",
+    "colourTitleText":
+        "115,190,132,255",
+    "colourRare":
+        "49,111,230,255",
+    "colourNR":
+        "127,177,255,255",
+    "colourNeed":
+        "69,133,254,255",
+    "colourLink":
+        "0,102,255,255"
+}
+
+LIGHT_COLOURS = {
+    "colourDeny":
+        "225,54,75,255",
+    "colourFront":
+        "32,32,32,224",
+    "colourBack":
+        "224,224,224,160",
+    "colourShade":
+        "16,16,16",
+    "colourShade2":
+        "224,224,224,0",
+    "colourTitleText":
+        "54,130,75,255",
+    "colourRare":
+        "22,95,213,255",
+    "colourNR":
+        "0,22,142,255",
+    "colourNeed":
+        "0,64,180,255",
+    "colourLink":
+        "0,102,255,255"
+}
+
+COLOUR_THEMES = [DARK_COLOURS, LIGHT_COLOURS]
 '''
 {
         "Hotspot Name":"",
@@ -51,7 +123,7 @@ v0.2 beta:
 def is_vscode() -> bool:
     return ("TERM_PROGRAM" in os.environ and os.environ["TERM_PROGRAM"] == "vscode")
 
-def get_config(config_file: str) -> tuple[configStore, set]:
+def get_config(config_file: str) -> tuple[configStore, list[str]]:
     """
     Gets the configurations and regions from Settings.inc.
     """
@@ -59,10 +131,10 @@ def get_config(config_file: str) -> tuple[configStore, set]:
     config.optionxform = lambda optionstr: optionstr
     config.read(config_file)
     config_data = {}
-    regions_data: set[str] = set()
+    regions_data: list[str] = []
     for key, value in config["Variables"].items():
         if key.startswith("Region") and value:
-            regions_data.add(value)
+            regions_data.append(value)
             continue
         key = re.sub(r"(.)([A-Z])", r"\1_\2", key).lower().replace("setting_", "")
         try:

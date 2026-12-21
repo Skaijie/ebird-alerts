@@ -1,17 +1,21 @@
 import collections, logging
 from initialisations import *
-
-CONFIG_FILE = "@Resources\\Settings.inc"
-
-config_data, regions_data = get_config(CONFIG_FILE)
-log_init(config_data)
-from api_handlers import *
+from handler_api_ebird import *
 from location import *
-from species import Species as Sp, speciesStore, species_alert_prename, map_names
-from parse_ebird_data import call_api_all
-from sighting import sightingStore, sightings_purge_old, str_alert
+from species import Species as Sp, speciesStore, map_names
+from handler_api_gmail import gmail_api_flow
+from handler_api_ebird import ebird_api_flow
+from sighting import sightingStore, alerts_add_sighting, alerts_format_string
+from sighting_handler import sightings_purge_old
 from datetime import date as dt, datetime as dt2
+from json_handler import *
+from pathlib import Path
+from google.auth.exceptions import RefreshError
 from parse_taxonomy_file import taxonomy_to_obj
+
+CONFIG_FILE = "widget_settings.json"
+config, regions = get_config(CONFIG_FILE)
+log_init(config)
 
 logger = logging.getLogger(__name__)
 
@@ -34,8 +38,8 @@ def build_status_message(configs: configStore, is_night: int, error_flags: set|N
 def status_message():
     pass
 
-PATTERN_WRAPPER = re.compile(r"(\s?\[C\])|([\u4e00-\u9fff])|(\s)|(-)")
-def wrap_text_with_correction(text: str, max_disp_chars: int) -> list[str]:
+PATTERN_WRAPPER = re.compile(r"(\[[CU]\])|([\u4e00-\u9fff])|(\s)|(-)")
+def wrap_text_with_correction(text: str, max_disp_chars: int) -> str:
     """
     Splits text into lines based on display width corrections.
     Returns a list of strings.
@@ -53,7 +57,7 @@ def wrap_text_with_correction(text: str, max_disp_chars: int) -> list[str]:
             newline_startidx.append((match.end(), 0))
 
     # Wrapping logic
-    lines = []
+    new_string = ""
     line_start = 0
     line_end = 0
     char_length_correction = 0
@@ -62,7 +66,7 @@ def wrap_text_with_correction(text: str, max_disp_chars: int) -> list[str]:
     for match_end_idx, correction in newline_startidx:
         current_segment_len = match_end_idx - line_start
         if current_segment_len + char_length_correction > max_disp_chars:
-            lines.append(text[line_start:line_end])
+            new_string += (text[line_start:line_end]) + "\n"
             line_start = line_end + (not bool(prev_correction))
         else:
             line_end = match_end_idx
@@ -71,50 +75,47 @@ def wrap_text_with_correction(text: str, max_disp_chars: int) -> list[str]:
 
     # Append remaining text
     if line_start < len(text):
-        lines.append(text[line_start:])
-        
-    return lines
-def push_alert(sightings_store: set, is_notify: bool, region: Optional[str]=None):
-    if sightings_store:
-        sightings_formatted: (
-            dict[
-                dt, dict[ # Date: dict
-                    Sp, list[str]]] # Species: list of locations
-            ) = {}
-        for sighting in sightings_store:
-            location_string = str_alert(sighting)
-            (sightings_formatted
-            .setdefault(sighting.date, {})
-            .setdefault(sighting.species, [])
-            .append(location_string))
-        if is_notify:
-            alert_text = "New sightings\n"
-        else:
-            alert_text = ""
-        for date, species_list in sorted(sightings_formatted.items(), reverse=True):
-            alert_text += date.isoformat() + "\n"
-            for species, locations in sorted(species_list.items(), key=lambda species: species[0]):
-                locations_sorted = sorted(locations, key=lambda loc: (loc[-2]!="R"))
-                alert_text += "\n".join(wrap_text_with_correction(species_alert_prename(species) + ", ".join(locations_sorted) + "\n", 58))
-            alert_text += "\n"
-    else: alert_text = ""
-    alert_text = alert_text.strip()
-    logger.debug(alert_text)
-    if is_notify: Path("Notify\\notif.txt").write_text(alert_text, encoding="utf-8")
-    else: Path(f"bird_alert_{region}.txt").write_text(alert_text, encoding="utf-8")
+        new_string += (text[line_start:])
 
-def setup_taxonomy() -> speciesStore:
-    TAXO_FILE = "datasets\\eBird_taxonomy_v2025.csv"
-    SPECIES_FILE = "datasets\\ebird_taxonomy.pkl"
-    if not isinstance(species_dict := load_pkl(SPECIES_FILE), dict):
-        species_dict = taxonomy_to_obj(TAXO_FILE, SPECIES_FILE)
+    return new_string
+def write_alerts_and_notifs(sightings: sightingStore, new_sightings: dict[dt, dict]):
+    sightings_by_region: dict[str, dict[dt, dict]] = {}
+    for sighting in sightings.values():
+        region = sighting.location.region
+        sightings_by_region.setdefault(region, {})
+        alerts_add_sighting(sighting, sightings_by_region[region])
+    
+    for region, region_data in sightings_by_region.items():
+        file_path = f"bird_alert_{region}.txt"
+        write_alert(region_data, file_path)
+    
+    NOTIF_FILE = "Notify\\notif.txt"
+    write_alert(new_sightings, NOTIF_FILE)
+
+def write_alert(sightings: dict[dt, dict], path: str, notify: bool=False):    
+    region_alert_str = alerts_format_string(sightings, notify)
+    Path(path).write_text(region_alert_str, encoding="utf-8")
+
+def setup_taxonomy(taxo_file, species_file) -> speciesStore:
+    if not isinstance(species_dict := load_pkl(species_file), dict):
+        species_dict = taxonomy_to_obj(taxo_file, species_file)
     return species_dict
 
-def setup_sightings() -> sightingStore:
-    SIGHTINGS_FILE = "datasets\\sightings_list.pkl"
-    if not isinstance(sightings_dict := load_pkl(SIGHTINGS_FILE), dict):
+def setup_sightings(sightings_file) -> sightingStore:
+    if not isinstance(sightings_dict := load_pkl(sightings_file), dict):
         sightings_dict = sightingStore()
     return sightings_dict
+
+def setup_hotspots(hotspots_file: str, hotspots_predef_file: str):
+    predefined_hotspots = load_json(hotspots_predef_file)
+    try:
+        hotspot_list = load_pkl(hotspots_file)
+        if not hotspot_list:
+            hotspot_list = []
+    except Exception:
+        logging.exception(f"Hotspots file not found: {hotspots_file}")
+        hotspot_list = []
+    return predefined_hotspots, hotspot_list
 
 def debug_console(com_lookup: speciesStore):
     while True:
@@ -141,51 +142,60 @@ def debug_console(com_lookup: speciesStore):
         elif user_input == "exit":
             sys.exit()
 
+def update_settings_inc(key: str, value):
+    PATH_DIR = "@Resources\\Settings.inc"
+    try:
+        lines = Path(PATH_DIR).read_text().splitlines()
+        for i in range(len(lines)):
+            if lines[i].find(key) > -1:
+                lines[i] = key + "=" + value
+                break
+        Path(PATH_DIR).write_text("\n".join(lines))
+        return True
+    except FileNotFoundError:
+        logging.exception(f"Could not find file at {PATH_DIR}")
+        return False
+
 def main():
-    start_time = dt2.now()
-    HOTSPOTS_INIT_FILE = "datasets\\predefined_hotspots.json"
-    HOTSPOTS_FILE = "datasets\\generated_hotspots.pkl"
-    SIGHTINGS_FILE = "datasets\\sightings_list.pkl"
-    '''SP_LIFER_FILE = "datasets\\ebird_world_life_list.csv"
-    SP_EXCLUSION_FILE = "species_excluded.txt"'''
-    logger.info("Initialising updater")
-    status_night = chk_night_mode()                                     # Check night status
-    status_connection = chk_connection(config_data)                     # Check connection
-    hotspot_list = load_pkl(HOTSPOTS_FILE)                              # Load existing hotspots
-    if not hotspot_list:
-        hotspot_list = []
-    com_name_map = None
-    if status_connection:                                               # Prepare API status call
-        build_status_message(config_data, status_night)                 # Update status
-        errors = set()
-        species_dict = setup_taxonomy()
-        sightings_dict = setup_sightings()
-        sightings_purge_old(sightings_dict, config_data)                # Delete "old" sightings
-        (sci_name_map, com_name_map) = map_names(species_dict)
-        """excluded_species = parse_excluded_species(
-            SP_EXCLUSION_FILE, com_name_map, sci_name_map)              # Get excluded species"""
-        predefined_hotspots = load_json(HOTSPOTS_INIT_FILE)
-        logger.info("Starting API calls...")
-        sightings_notification = call_api_all(                          # Call APIs
-            regions_data, species_dict, predefined_hotspots, hotspot_list,
-            sightings_dict, errors, sci_name_map, config_data
-        )
-        save_pkl(HOTSPOTS_FILE, hotspot_list)
-        save_pkl(SIGHTINGS_FILE, sightings_dict)
-        build_status_message(config_data, status_night, errors)          # Update API call status
-        for region in regions_data:                                      # Generate alert text
-            push_alert(set(sightings_dict.values()), False, region)
-        push_alert(sightings_notification, True)                         # Generate notification text
-    else:
-        build_status_message(config_data, status_night)
-    #debug_species(species_store)
-    end_time = dt2.now()
-    done = f'Done! Took {end_time - start_time}'
-    logger.info(done)
-    if com_name_map:
-        debug_console(com_name_map)
-    #show_loc_plot(get_gdf_generic(get_stn_df()), get_gdf_generic(get_hotspot_df(hotspot_list)))
-    return done
+    try:
+        start_time = dt2.now()
+        
+        HOTSPOTS_FILE = "datasets\\generated_hotspots.pkl"
+        HOTSPOTS_PREDEF_FILE = "datasets\\predefined_hotspots.json"
+        SIGHTINGS_FILE = "datasets\\sightings_list.pkl"
+        TAXO_FILE = "datasets\\eBird_taxonomy_v2025.csv"
+        SPECIES_FILE = "datasets\\ebird_taxonomy.pkl"
+        
+        logger.info("Initialising updater")
+        predefined_hotspots_list, hotspot_list = setup_hotspots(HOTSPOTS_FILE, HOTSPOTS_PREDEF_FILE)
+        
+        try:
+            species_dict = setup_taxonomy(TAXO_FILE, SPECIES_FILE)
+            sightings_dict = setup_sightings(SIGHTINGS_FILE)
+            sci_name_map, com_name_map = map_names(species_dict)
+            new_sightings = {}
+            logger.info("Starting API calls...")
+            sightings_purge_old(sightings_dict, config)
+            ebird_api_flow(regions, config, False, species_dict, predefined_hotspots_list, hotspot_list, sightings_dict, new_sightings)
+            gmail_api_flow(predefined_hotspots_list, hotspot_list, sightings_dict, new_sightings, sci_name_map, False)
+            save_pkl(HOTSPOTS_FILE, hotspot_list)
+            save_pkl(SIGHTINGS_FILE, sightings_dict)
+            write_alerts_and_notifs(sightings_dict, new_sightings)
+        except (requests.ConnectionError, RefreshError):
+            status = "No internet - sync failed"
+            logger.exception(status, exc_info=True)
+        
+        #debug_species(species_store)
+        end_time = dt2.now()
+        done = f'Done! Took {end_time - start_time}'
+        logger.info(done)
+        #show_loc_plot(get_gdf_generic(get_stn_df()), get_gdf_generic(get_hotspot_df(hotspot_list)))
+        status = "Sync success"
+    except Exception:
+        status = "Sync failed"
+        logger.exception(status, exc_info=True)
+    
+    update_settings_inc("LastRefreshStatus", status)
 
 if __name__ == "__main__":
     main()

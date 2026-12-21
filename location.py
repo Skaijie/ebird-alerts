@@ -5,6 +5,7 @@ from geopy.distance import geodesic
 from typing import TypeVar, Callable, Optional
 from initialisations import *
 from json_handler import *
+import re
 import math
 
 logger = logging.getLogger(__name__)
@@ -47,10 +48,11 @@ def parse_region_json(region_file: str):
     pass
 
 class Location:
-    def __init__(self, name: str, coords: tuple[float, float], region: str):
+    def __init__(self, name: str, coords: tuple[float, float], region: str, radius: float):
         self.name: str = name
         self.coords: tuple[float, float] = coords
         self.region: str = region
+        self.radius: float = radius
        
     def __str__(self) -> str:
         return self.name + " " + str(self.coords)
@@ -68,7 +70,7 @@ class Station(Location):
     Only supports SG MRT at the moment.
     '''
     def __init__(self, name: str, coords: tuple[float, float], stn_code: list[str], region: str):
-        super().__init__(name, coords, region)
+        super().__init__(name, coords, region, radius=500)
         self.stn_code: list[str] = stn_code
       
     def get_transit_type(self) -> str:
@@ -153,9 +155,8 @@ class Hotspot(Location):
     '''
     An eBird hotspot, as a Location class extension.
     '''
-    def __init__(self, name: str, coords: tuple[float, float], region: str, radius: float=500, nearest_stn: Station|str|None=None):
-        super().__init__(name, coords, region)
-        self.radius: float = radius
+    def __init__(self, name: str, coords: tuple[float, float], region: str, radius: float=500, nearest_stn: Station|str|None = None):
+        super().__init__(name, coords, region, radius)
         self.nearest_stn: Optional[Station]
         if isinstance(nearest_stn, Station): # Auto-add if Station instance is given
             self.nearest_stn = nearest_stn
@@ -198,9 +199,8 @@ def get_hotspot_df(hotspots_list: list[Hotspot]):
 
 # General location functions
 def ghandler_near_loc(coords: tuple[float, float], loctype_list: list[T]) -> tuple[T, float]:
-    np_loc = np.array([[
-        loc,
-        geodesic(coords, loc.coords).meters / (loc.radius if isinstance(loc, Hotspot) else 500)
+    np_loc = np.array([[loc,
+                        geodesic(coords, loc.coords).meters / loc.radius
     ] for loc in loctype_list])
     return np_loc[np.argmin(np_loc[:, 1])]
 def ghandler_clean_loc_name(loc_name: str, coords: tuple[float, float], region: str) -> str:
@@ -340,7 +340,3 @@ region_list = {
 }
 station_list = retrieve_stns("datasets\\stations.csv", "STN_NAME", "Latitude", "Longitude", "STN_NO", "SG")
 #台北捷運 = retrieve_stns("datasets\\taipei.csv", "station_name_en", "lat", "lon", "station_code", "TW-TPE")
-
-def debug_location_list(loc_list: list[T]):
-    for loc in loc_list:
-        print(loc)

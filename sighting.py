@@ -1,10 +1,7 @@
-from initialisations import configStore
-from species import Species as Sp, speciesStore
+from species import Species as Sp
 from datetime import date as dt
 from location import Location as Loc
-from api_handlers import call_api_ebird
 from typing import Optional, TypeAlias
-from datetime import datetime as dt2, timedelta
 import logging
 
 logger = logging.getLogger(__name__)
@@ -66,55 +63,50 @@ class Sighting:
 notifStore: TypeAlias = set[Sighting]
 sightingStore: TypeAlias = dict[str, Sighting]
 
-def str_alert(sighting: Sighting) -> str:
-    """Generates a location text snippet.
-
-    Args:
-        sighting (Sighting): The sighting to process.
-
-    Returns:
-        str: A string in the following format:
-        location_name [R][C]
-    """
-    return (sighting.location.name + " "
-            + sighting.str_rare(True)
-            + sighting.str_confirmed(True))
-
-def fmt_species_sighting_date(sightings: set) -> dict[str, dict[dt, str]]:
-    sighting_strings: dict[str, dict[dt, str]] = {}
-    for sighting in sightings:
-        region = sighting.location.region
-        date = sighting.date
-        string = sighting_strings.setdefault(region, {}).setdefault(date, "")
-        if string:
-            sighting_strings[region][date] += ", "
-        sighting_strings[region][date] += str_alert(sighting)
+def sighting_format_loc_string(sighting: Sighting, notify: bool) -> str:
+    string = sighting.location.name
+    if notify:
+        string += f", {sighting.location.region}"
+    if sighting.rare_sighting:
+        string += " [R]"
+        if sighting.confirmed:
+            string += "[C]"
     
-    return sighting_strings
-
-def validate_sighting(sighting: Sighting, config: configStore) -> bool:
-    """
-    Checks whether a sighting still exists in eBird.
-    This is useful for checking if a sighting was removed and the same should be done in the widget database.
-
-    Args:
-        sighting (Sighting): The sighting to validate.
-
-    Returns:
-        bool: Returns True if the sighting was found in eBird, otherwise returns False.
-    """
-    recent_obs_url = f"https://api.ebird.org/v2/data/obs/{sighting.location.region}/recent/{sighting.species}?back={config['AlertHistoryDays']}"
-    reference_sightings = call_api_ebird(recent_obs_url)
-    if not reference_sightings: # list is empty = no sightings found, or API call failed
-        return True
+    return string
+def alerts_add_sighting(sighting: Sighting, sightings: dict[dt, dict[str, dict]]):
+    date = sighting.date
+    name = sighting.species.common_name
+    (sightings
+        .setdefault(date, {})
+        .setdefault(name, {})
+        .setdefault("sightings", set()))
+    sp = sightings[date][name]
+    sp.setdefault("need", False)
+    sp["need"] = sp["need"] or (len(sighting.species.need) > 0)
+    sp["sightings"].add(sighting)
+def alerts_format_string(sightings: dict[dt, dict[str, dict]], notify: bool):
+    '''
+    Takes in a alert sighting dictionary and returns the respective region sighting string.
+    '''
+    alert_output = ""
+    for date, sp in sorted(sightings.items(), reverse=True):
+        alert_output += date.isoformat() + "\n"
+        for name, data in sorted(sp.items(), key=lambda s: s[0]):
+            if data["need"] is True:
+                alert_output += "[N] "
+            list_region = len(data["sightings"]) * [notify]
+            alert_output += (name
+                + ": "
+                + ", ".join(map(
+                    sighting_format_loc_string,
+                    sorted(data["sightings"], key=lambda sighting: sighting.location.name),
+                    list_region))
+                + "\n")
+        alert_output += "\n"
     
-    for existing_sighting in reference_sightings:
-        if existing_sighting["subId"] == sighting.checklist and existing_sighting["speciesCode"] == sighting.species.species_code:
-            return True
-    
-    return False # not found in eBird
+    return alert_output.strip()
 
-def gen_sighting(species: Sp, date: dt, location: Loc, confirmed: int, checklist: str, is_rare: bool, sighting_list: sightingStore) -> Optional[Sighting]:
+def gen_sighting(species: Sp, date: dt, location: Loc, confirmed: int, checklist: str, sighting_list: sightingStore, new_sightings: dict[dt, dict], is_rare: bool=False) -> bool:
     """Generates a Sighting object.
 
     Args:
@@ -135,19 +127,19 @@ def gen_sighting(species: Sp, date: dt, location: Loc, confirmed: int, checklist
         logging.info(f"Found an identical sighting at {str(existing_sighting.location)}")
         if confirmed:
             sighting_list[species_chash].confirmed = confirmed # Update existing sighting to true if any sighting confirmed for that date
-        return
+        return False
     
     sighting = Sighting(species, species.sci_name, date, location, confirmed, checklist, is_rare)
     sighting_list[species_chash] = sighting
     species.sightings[species_chash] = sighting
-    return sighting
+    alerts_add_sighting(sighting, new_sightings)
+    return True
 
 def del_condemned_sightings(condemned_sightings: set[Sighting], sightings_store: sightingStore):
     for sighting in condemned_sightings:
         sighting.species.sightings.pop(sighting.chash, None)
         sightings_store.pop(sighting.chash, None)
-
-def del_sighting_multi(sightings_store: sightingStore, species: Optional[Sp], date: Optional[dt], location: Optional[Loc]):
+def del_sightings(sightings_store: sightingStore, species: Optional[Sp], date: Optional[dt], location: Optional[Loc]):
     if not (species or date or location):
         logging.error("At least one parameter must be specified")
         return
@@ -170,25 +162,3 @@ def del_sighting_multi(sightings_store: sightingStore, species: Optional[Sp], da
         logging.warning("No sighting with the given parameters found.")
 
     del_condemned_sightings(condemned_sightings, sightings_store)
-
-def sightings_purge_old(sightings_store: sightingStore, config: configStore):
-    condemned_sightings: set[Sighting] = set()
-    for sighting in sightings_store.values():
-        if (
-            sighting.date < (dt2.now() - timedelta(days=7)).date()
-            or (
-                sighting.rare_sighting
-                and not sighting.confirmed
-                and not validate_sighting(sighting, config)
-                )
-            ):
-            condemned_sightings.add(sighting)
-    
-    del_condemned_sightings(condemned_sightings, sightings_store)
-
-def main():
-    data = call_api_ebird(f"https://api.ebird.org/v2/data/obs/geo/recent/whbyuh1?lat=1.4095070&lng=103.9888647477404&back=14&includeProvisional=true")
-    print(data)
-
-if __name__ == "__main__":
-    main()
