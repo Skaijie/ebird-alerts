@@ -1,10 +1,10 @@
 {
   "NightRefresh":true,
-  "NightRefreshRate":60,
+  "OfflineMode":false,
   "Debug":false,
   "ExcludeByRegion":true,
-  "DarkMode":true,
-  "OfflineMode":false,
+  "Scale":1,
+  "NightRefreshRate":60,
   "Regions":["SG"],
   "Font":"Lexend",
   "AutoRefresh":true,
@@ -12,5 +12,5 @@
   "HideUnconfirmedSightings":false,
   "AlertHistoryDays":7,
   "RefreshRate":15,
-  "Scale":1
+  "DarkMode":true
 }

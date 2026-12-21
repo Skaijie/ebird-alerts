@@ -2,7 +2,6 @@ import collections
 import logging
 import re
 import requests
-import sys
 from initialisations import get_config, log_init, configStore
 from handler_api_ebird import speciesStore
 from species import Species as speciesStore, map_names
@@ -27,15 +26,15 @@ Time = collections.namedtuple("time_data", ("init_time", "init_date_str",
 "alert_cutoff_date", "alert_cutoff_date_str"))
 
 # Output and text parse
-def build_status_message(configs: configStore, is_night: int, error_flags: set|None=None):
+def build_status_message(config: configStore, is_night: int, error_flags: set|None=None):
     text_status = f"Synced {dt2.strftime(dt2.now(), '%d %b %Y %H:%M')}\n"
     if error_flags: text_status += "API error: " + ", ".join(error_flags) + "\n"
     
-    if configs["debug"] == 1: text_status += "Debug mode on\n"
-    elif configs["debug"] == 2: text_status += "Refreshed via VSCode\n"
+    if config["Debug"] == 1: text_status += "Debug mode on\n"
+    elif config["Debug"] == 2: text_status += "Refreshed via VSCode\n"
 
-    if is_night: text_status += f"Refresh rate: {configs['night_refresh_rate']} mins"
-    else: text_status += f"Refresh rate: {configs['normal_refresh_rate']} mins"
+    if is_night: text_status += f"Refresh rate: {config['NightRefreshRate']} mins"
+    else: text_status += f"Refresh rate: {config['RefreshRate']} mins"
     Path("api_status.txt").write_text(text_status, encoding="utf-8")
 
 def status_message():
@@ -97,6 +96,9 @@ def write_alerts_and_notifs(sightings: sightingStore, new_sightings: dict[dt, di
 
 def write_alert(sightings: dict[dt, dict], path: str, notify: bool=False):    
     region_alert_str = alerts_format_string(sightings, notify)
+    region_alert_str = "\n".join(map(wrap_text_with_correction,
+        region_alert_str.split("\n"),
+        [58] * len(region_alert_str)))
     Path(path).write_text(region_alert_str, encoding="utf-8")
 
 def setup_taxonomy(taxo_file, species_file) -> speciesStore:

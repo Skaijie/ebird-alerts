@@ -3,10 +3,9 @@ import os
 import re
 import requests
 import sys
-from configparser import ConfigParser
+from json_handler import load_json
 from datetime import datetime as dt2, timedelta
 from time import sleep
-from traceback import extract_tb
 from typing import TypeAlias
     
 configStore: TypeAlias = dict[str, float|str|list]
@@ -38,7 +37,7 @@ DARK_COLOURS = {
     "colourBack":
         "32,32,32,224",
     "colourShade":
-        "192,192,192",
+        "192,192,192,80",
     "colourShade2":
         "96,96,96,0",
     "colourTitleText":
@@ -61,7 +60,7 @@ LIGHT_COLOURS = {
     "colourBack":
         "224,224,224,160",
     "colourShade":
-        "16,16,16",
+        "16,16,16,80",
     "colourShade2":
         "224,224,224,0",
     "colourTitleText":
@@ -124,35 +123,22 @@ def is_vscode() -> bool:
 
 def get_config(config_file: str) -> tuple[configStore, list[str]]:
     """
-    Gets the configurations and regions from Settings.inc.
+    Gets the configurations and regions.
     """
-    config = ConfigParser()
-    config.optionxform = lambda optionstr: optionstr
-    config.read(config_file)
-    config_data = {}
-    regions_data: list[str] = []
-    for key, value in config["Variables"].items():
-        if key.startswith("Region") and value:
-            regions_data.append(value)
-            continue
-        key = re.sub(r"(.)([A-Z])", r"\1_\2", key).lower().replace("setting_", "")
-        try:
-            int_value = int(value)
-            config_data[key] = int_value
-        except (ValueError, TypeError) as e:
-            config_data[key] = value
-    
-    if is_vscode():
-        config_data["debug"] = 2
+    config = load_json(config_file)
+    if isinstance(config, dict):
+        regions: list[str] = config["Regions"]
+        config["Now"] = dt2.now()
+        config["CutoffTime"] = config["Now"] - timedelta(days=int(config["AlertHistoryDays"]))
+        config["CutoffUnix"] = int(config["CutoffTime"].timestamp())
+        config["CutoffDate"] = config["CutoffTime"].date()
+        config["CutoffDateStr"] = config["CutoffDate"].isoformat()
+    else:
+        config = DEFAULT_CONFIG
+        regions = ["SG"]
+    return config, regions
 
-    config_data["now"] = dt2.now()
-    config_data["cutoff_time"] = config_data["now"] - timedelta(days=int(config_data["max_days"]))
-    config_data["cutoff_unix"] = int(config_data["cutoff_time"].timestamp())
-    config_data["cutoff_date"] = config_data["cutoff_time"].date()
-    config_data["cutoff_date_str"] = config_data["cutoff_date"].isoformat()
-    return config_data, regions_data
-
-def log_init(config_data: configStore) -> logging.Logger:
+def log_init(config: configStore) -> logging.Logger:
     '''
     Initialises the Logger.
     
@@ -180,7 +166,7 @@ def log_init(config_data: configStore) -> logging.Logger:
     format = logging.Formatter("%(asctime)s - %(levelname)s: %(message)s")
     logger.setLevel(logging.DEBUG)
     fh = logging.FileHandler(__CURR_LOG, encoding="utf-8")
-    if config_data["debug"] or is_vscode():
+    if config["Debug"] or is_vscode():
         fh.setLevel(logging.DEBUG)
     else:
         fh.setLevel(logging.INFO)
@@ -208,11 +194,10 @@ def chk_night_mode() -> int:
         1 indicates that it is currently night.
     :rtype: int
     '''
-    
     return int(not 6 < dt2.now().hour < 20)
 
 # Internet
-def chk_connection(config_data: configStore) -> int:
+def chk_connection(config: configStore) -> int:
     '''
     Checks for internet connection.
     
@@ -223,10 +208,10 @@ def chk_connection(config_data: configStore) -> int:
         - 2: Offline mode, regardless of connection. (no APIs will be called)
     :rtype: int
     '''
-    if config_data["offline_mode"]:
+    if config["OfflineMode"]:
         logger.info("Offline mode is on. No internet connection required")
         return 2
-    for count in range(3):
+    for n in range(3):
         try:
             requests.get("https://www.google.com/search", timeout=10)
             logger.info("Internet connection established")
@@ -238,19 +223,6 @@ def chk_connection(config_data: configStore) -> int:
     return 0 # Connection failed
 
 # Other
-def error_output(e):
-    exc_traceback = sys.exc_info()[2]
-    tb_list = extract_tb(exc_traceback)
-    line_number_local = tb_list[0].lineno
-    line_number = tb_list[-1].lineno
-    error_msg = f"Error at local line {line_number_local} @ traceback end line {line_number}: {e}"
-    logger.error(error_msg)
-def char_diff_check(str_1: str, str_2: str) -> float:
-    str_1, str_2 = str_1.lower(), str_2.lower()
-    if str_1 is None or str_2 is None:
-        return None
-    diff = sum(c1 != c2 for c1, c2 in zip(str_1, str_2))
-    return diff + abs(len(str_1) - len(str_2))
 def toggle_flag(current: bool, new_value: bool|None=None) -> bool:
     if isinstance(new_value, bool):
         return new_value

@@ -14,17 +14,30 @@ function Initialize()
         APIStatus = Vars.CurrentPath .. "api_status.txt",
         Settings = Vars.CurrentPath .. "@Resources\\Settings.inc",
         LifeList = Vars.CurrentPath .. "species_excluded.txt",
-        ColourTheme = Vars.CurrentPath .. "@Resources\\themes.json"
+        ColourTheme = Vars.CurrentPath .. "@Resources\\themes.json",
+        Python = Vars.CurrentPath .. "secrets\\python_path.txt"
     }
+    
     Config = ReadJson(Paths.Config)
     ColourTheme = ReadJson(Paths.ColourTheme)
     Regions = Config.Regions
     LifeList = ReadFile(Paths.LifeList) or {}
+    PythonPath = ReadFile(Paths.Python)
     CurrentText = nil
     SetVar("HoldState", 0)
     SetVar("ScrollStep", 20)
+    SetVar("PythonPath", PythonPath)
     SetOption("SyncTimeText", "Text", ParseUnixTime(Vars.LastRefresh))
     UpdateAllConfig()
+    local theme
+    if Config["DarkMode"] == true then
+        theme = ColourTheme.DARK_COLOURS
+    else
+        theme = ColourTheme.LIGHT_COLOURS
+    end
+    for colorName, color in pairs(theme) do
+        SetVar(colorName, color)
+    end
     GetMainText()
     SetOption("SettingsSpeciesHeader", "Y", "([SettingRegion" .. #Regions ..":YH])")
     ToAlertsGUI()
@@ -222,8 +235,7 @@ function ToggleDarkMode()
     else
         theme = ColourTheme.LIGHT_COLOURS
     end
-
-    for colorName, color in ipairs(theme) do
+    for colorName, color in pairs(theme) do
         SetVar(colorName, color)
     end
 
