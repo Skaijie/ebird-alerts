@@ -3,8 +3,7 @@ import logging
 import re
 import requests
 from initialisations import get_config, log_init, configStore
-from handler_api_ebird import speciesStore
-from species import Species as speciesStore, map_names
+from species import speciesStore, map_names
 from handler_api_gmail import gmail_api_flow
 from handler_api_ebird import ebird_api_flow
 from sighting import sightingStore, alerts_add_sighting, alerts_format_string

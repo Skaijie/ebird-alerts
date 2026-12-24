@@ -1,4 +1,4 @@
-import authentication
+from creds import authentication
 import logging
 import requests
 from datetime import date as dt

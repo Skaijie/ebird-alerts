@@ -36,8 +36,8 @@ def set_unix_timestamp(timestamp: float):
 # Service parameters
 SCOPES = ["https://www.googleapis.com/auth/gmail.modify"]
 LAST_PROCESSED_FILE = "last_processed_email.txt"
-TOKEN_FILE = "secrets/token.json"
-CRED_FILE = "secrets/credentials.json"
+TOKEN_FILE = "creds/token.json"
+CRED_FILE = "creds/credentials.json"
 def get_gmail_service() -> Resource:
     '''Authenticates and returns the Gmail service.'''
     logger.info("Calling Gmail API")
